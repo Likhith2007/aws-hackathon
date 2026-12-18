@@ -1,0 +1,63 @@
+{
+  "widgets": [
+    {
+      "type": "text", "x": 0, "y": 0, "width": 24, "height": 2,
+      "properties": { "markdown": "# V-MDM — AWS Operations\nLive fleet health & telemetry. Backend on **EC2**, data in **RDS**, telemetry in **S3**, watched by **CloudWatch**. Account 369672853126 · us-east-1" }
+    },
+    {
+      "type": "metric", "x": 0, "y": 2, "width": 12, "height": 6,
+      "properties": {
+        "title": "Device check-in failures (fleet health)",
+        "region": "us-east-1", "stat": "Sum", "period": 900,
+        "metrics": [ [ "VMDM", "DeviceCheckInFailures", { "label": "Check-in failures" } ] ],
+        "annotations": { "horizontal": [ { "label": "Alarm threshold", "value": 5 } ] },
+        "yAxis": { "left": { "min": 0 } }
+      }
+    },
+    {
+      "type": "metric", "x": 12, "y": 2, "width": 12, "height": 6,
+      "properties": {
+        "title": "Active managed devices",
+        "region": "us-east-1", "stat": "Average", "period": 900,
+        "metrics": [ [ "VMDM", "ActiveDevices", { "label": "Devices online" } ] ],
+        "yAxis": { "left": { "min": 0 } }
+      }
+    },
+    {
+      "type": "metric", "x": 0, "y": 8, "width": 12, "height": 6,
+      "properties": {
+        "title": "Backend API latency (EC2)",
+        "region": "us-east-1", "stat": "Average", "period": 900,
+        "metrics": [ [ "VMDM", "ApiLatencyMs", { "label": "API latency (ms)" } ] ],
+        "yAxis": { "left": { "min": 0 } }
+      }
+    },
+    {
+      "type": "metric", "x": 12, "y": 8, "width": 12, "height": 6,
+      "properties": {
+        "title": "Database active sessions (RDS)",
+        "region": "us-east-1", "stat": "Average", "period": 900,
+        "metrics": [ [ "VMDM", "DbActiveSessions", { "label": "DB sessions" } ] ],
+        "yAxis": { "left": { "min": 0 } }
+      }
+    },
+    {
+      "type": "metric", "x": 0, "y": 14, "width": 12, "height": 6,
+      "properties": {
+        "title": "Telemetry objects written to S3",
+        "region": "us-east-1", "stat": "Sum", "period": 900,
+        "metrics": [ [ "VMDM", "TelemetryObjectsUploaded", { "label": "Objects / 15 min" } ] ],
+        "yAxis": { "left": { "min": 0 } }
+      }
+    },
+    {
+      "type": "metric", "x": 12, "y": 14, "width": 12, "height": 6,
+      "properties": {
+        "title": "S3 telemetry storage",
+        "region": "us-east-1", "stat": "Average", "period": 900,
+        "metrics": [ [ "VMDM", "TelemetryBucketBytes", { "label": "Bucket size (bytes)" } ] ],
+        "yAxis": { "left": { "min": 0 } }
+      }
+    }
+  ]
+}

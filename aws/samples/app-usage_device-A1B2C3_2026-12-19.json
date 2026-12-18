@@ -1,0 +1,17 @@
+{
+  "deviceId": "A1B2C3D4E5",
+  "deviceName": "Devotee-Phone-04",
+  "department": "IT",
+  "date": "2026-12-19",
+  "timezone": "Asia/Kolkata",
+  "totalForegroundMs": 7384000,
+  "apps": [
+    { "packageName": "com.whatsapp", "appName": "WhatsApp", "foregroundMs": 2640000, "sessions": 18 },
+    { "packageName": "com.google.android.youtube", "appName": "YouTube", "foregroundMs": 1920000, "sessions": 7 },
+    { "packageName": "com.android.chrome", "appName": "Chrome", "foregroundMs": 1260000, "sessions": 22 },
+    { "packageName": "com.iskcon.bhaktivedanta", "appName": "Vedabase", "foregroundMs": 980000, "sessions": 5 },
+    { "packageName": "com.android.settings", "appName": "Settings", "foregroundMs": 584000, "sessions": 9 }
+  ],
+  "ingestedAt": "2026-12-19T18:05:11Z",
+  "source": "agent-android/UsageCollector"
+}

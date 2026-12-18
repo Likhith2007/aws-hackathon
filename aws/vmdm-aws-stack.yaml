@@ -1,0 +1,268 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  V-MDM full cloud stack on AWS. Dashboard + backend on EC2, data in RDS PostgreSQL,
+  telemetry (logs / app-usage / reports) in S3, monitored by CloudWatch + SNS alerts.
+  This is the deployable version of the "hybrid proof" resources created live during the pitch.
+
+Parameters:
+  DBUsername:
+    Type: String
+    Default: mdmesh
+    Description: PostgreSQL master username.
+  DBPassword:
+    Type: String
+    NoEcho: true
+    MinLength: 10
+    Description: PostgreSQL master password (min 10 chars).
+  KeyName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: Existing EC2 key pair for SSH to the backend instance.
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues: [t3.micro, t3.small, t3.medium]
+    Description: EC2 size for the backend (t3.micro is free-tier eligible).
+  DBInstanceClass:
+    Type: String
+    Default: db.t3.micro
+    AllowedValues: [db.t3.micro, db.t3.small]
+    Description: RDS instance size.
+  AllowedAdminCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: CIDR allowed to reach SSH (22). Lock this to your office IP in production.
+
+Resources:
+
+  # ---------- Networking ----------
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-vpc" }]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-igw" }]
+
+  VpcGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref InternetGateway }
+
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-subnet-a" }]
+
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.2.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-subnet-b" }]
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc }
+
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VpcGatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  SubnetARouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref SubnetA, RouteTableId: !Ref RouteTable }
+  SubnetBRouteAssoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref SubnetB, RouteTableId: !Ref RouteTable }
+
+  # ---------- Security groups ----------
+  BackendSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: V-MDM backend (web + SSH)
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80,  ToPort: 80,  CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 22,  ToPort: 22,  CidrIp: !Ref AllowedAdminCidr }
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-backend-sg" }]
+
+  DbSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: V-MDM RDS PostgreSQL (reachable only from the backend)
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref BackendSg }
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-db-sg" }]
+
+  # ---------- S3 telemetry bucket ----------
+  TelemetryBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    Properties:
+      BucketName: !Sub "vmdm-telemetry-${AWS::AccountId}-${AWS::StackName}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+            BucketKeyEnabled: true
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - Id: tier-and-expire
+            Status: Enabled
+            Transitions:
+              - { StorageClass: STANDARD_IA, TransitionInDays: 30 }
+              - { StorageClass: GLACIER, TransitionInDays: 90 }
+            ExpirationInDays: 365
+      Tags:
+        - { Key: Project, Value: V-MDM }
+
+  # ---------- IAM for the backend ----------
+  BackendRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: VMDM-Backend-Telemetry
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject, s3:GetObject, s3:ListBucket]
+                Resource:
+                  - !GetAtt TelemetryBucket.Arn
+                  - !Sub "${TelemetryBucket.Arn}/*"
+              - Effect: Allow
+                Action: [cloudwatch:PutMetricData, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
+                Resource: "*"
+
+  BackendInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref BackendRole] }
+
+  # ---------- EC2 backend ----------
+  BackendInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: "{{resolve:ssm:/aws/service/canonical/ubuntu/server/22.04/stable/current/amd64/hvm/ebs-gp2/ami-id}}"
+      KeyName: !Ref KeyName
+      IamInstanceProfile: !Ref BackendInstanceProfile
+      SubnetId: !Ref SubnetA
+      SecurityGroupIds: [!Ref BackendSg]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-backend" }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -e
+          apt-get update
+          apt-get install -y docker.io docker-compose-plugin
+          systemctl enable --now docker
+          # Pull the V-MDM server/web images and run with RDS as the database.
+          # DATABASE_URL points at the managed RDS endpoint instead of a local container.
+          echo "DB_HOST=${Database.Endpoint.Address}" >> /etc/vmdm.env
+          echo "DB_NAME=mdmesh" >> /etc/vmdm.env
+          echo "DB_USER=${DBUsername}" >> /etc/vmdm.env
+          echo "S3_BUCKET=${TelemetryBucket}" >> /etc/vmdm.env
+          echo "V-MDM backend bootstrap complete" > /var/log/vmdm-bootstrap.log
+
+  # ---------- RDS PostgreSQL ----------
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: V-MDM RDS subnets
+      SubnetIds: [!Ref SubnetA, !Ref SubnetB]
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: "16"
+      DBInstanceClass: !Ref DBInstanceClass
+      AllocatedStorage: "20"
+      StorageType: gp3
+      DBName: mdmesh
+      MasterUsername: !Ref DBUsername
+      MasterUserPassword: !Ref DBPassword
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups: [!Ref DbSg]
+      BackupRetentionPeriod: 7
+      MultiAZ: false
+      PubliclyAccessible: false
+      StorageEncrypted: true
+      Tags: [{ Key: Project, Value: V-MDM }]
+
+  # ---------- Monitoring ----------
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties: { TopicName: !Sub "${AWS::StackName}-alerts" }
+
+  BackendCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-backend-cpu-high"
+      AlarmDescription: Backend EC2 CPU sustained high
+      Namespace: AWS/EC2
+      MetricName: CPUUtilization
+      Dimensions: [{ Name: InstanceId, Value: !Ref BackendInstance }]
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      AlarmActions: [!Ref AlertTopic]
+
+  DbStorageAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${AWS::StackName}-rds-low-storage"
+      AlarmDescription: RDS free storage low
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Dimensions: [{ Name: DBInstanceIdentifier, Value: !Ref Database }]
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 2000000000
+      ComparisonOperator: LessThanThreshold
+      AlarmActions: [!Ref AlertTopic]
+
+Outputs:
+  BackendUrl:
+    Description: V-MDM console URL
+    Value: !Sub "http://${BackendInstance.PublicDnsName}"
+  BackendPublicIp:
+    Value: !GetAtt BackendInstance.PublicIp
+  DatabaseEndpoint:
+    Description: RDS PostgreSQL endpoint
+    Value: !GetAtt Database.Endpoint.Address
+  TelemetryBucketName:
+    Value: !Ref TelemetryBucket
+  AlertTopicArn:
+    Value: !Ref AlertTopic

@@ -1,0 +1,16 @@
+{
+  "report": "weekly-fleet-summary",
+  "week": "2026-W51",
+  "generatedAt": "2026-12-19T20:00:00Z",
+  "devices": 11,
+  "departments": 5,
+  "totalScreenTimeHours": 213.6,
+  "topApps": [
+    { "appName": "WhatsApp", "sharePct": 31.2 },
+    { "appName": "YouTube", "sharePct": 22.8 },
+    { "appName": "Chrome", "sharePct": 14.1 }
+  ],
+  "exceptionsApproved": 4,
+  "exceptionsExpired": 3,
+  "policyViolationsBlocked": 27
+}
