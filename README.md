@@ -189,6 +189,17 @@ generates your secrets, and prints the console URL + a generated admin password.
 No Docker? Run `./setup.sh --native`. Full details, hosting modes, updates, and recovery are in the
 **[full setup guide → DEPLOY.md](DEPLOY.md)**.
 
+### Local development login
+
+For the local development stack only (`docker-compose.dev.yml`):
+
+| Username | Password |
+|----------|----------|
+| `admin` | `admin` |
+
+These are development defaults. Do not use them on an internet-accessible deployment; production setup
+generates a temporary admin password. See [docs/DEV.md](docs/DEV.md).
+
 ---
 
 ## 🧭 Where to go next
